@@ -2,6 +2,37 @@
 
 Paths and commands below are from the repository root.
 
+## This fork
+
+`yu-orz/ridetube-ja` is the Japanese fork of [JustAnotherPU/ridetube](https://github.com/JustAnotherPU/ridetube), based on upstream's `main` at f84f2f4. The repository is private: the car reads it with a GitHub token, and its catalog is the repository's GitHub release tagged `catalog`. What differs from upstream is in the [CHANGELOG](../CHANGELOG.md) and, in Japanese, in the [README](../README.md): the app id `jap_ridetube_ja`, Japanese as the default language (strings and fonts), the service `jap-ridetube-d` 0.5.16 (it knows both app ids) and the release tooling below. No feature and no default of upstream is changed.
+
+### Build and publish the catalog
+
+Everything up to `publish.py --dry-run` below was run through on a development computer (Ubuntu 22.04, Python 3.12, Node 24, Docker). Nothing of this fork has been checked on a car yet.
+
+```sh
+mkdir -p oap-sdk && printf 'module.exports = {};\n' > oap-sdk/index.js && printf '{"name":"oap-sdk","version":"0.0.0-stub","main":"index.js"}\n' > oap-sdk/package.json   # throw-away, git-ignored, never commit a real SDK
+python3.12 kit/tools/build.py jap_ridetube_ja
+node kit/tools/test_runtime.js && node kit/tools/test_life.js && node kit/tools/test_parked.js && node kit/tools/test_qr.js && node kit/tools/test_ridetube.js
+tools/check_node8.sh                       # Docker
+python3 kit/tools/bake_japanese.py --check
+(cd native/ytdec && make test && make target)                      # make target needs Docker
+(cd native/jap-ridetube-d && MGU_STORE=<a clone of github.com/robertnisipeanu/mgu-store> PYTHON=python3.12 ./build.sh)
+node <mgu-store clone>/deploy/hu artifact native/mgu-render-id7-touch --out native/mgu-render-id7-touch/dist
+python3 tools/release.py                   # dist/release/
+python3 tools/publish.py --dry-run && python3 tools/publish.py
+```
+
+- `oap-sdk`: `build.py` copies `oap-sdk/index.js` and `oap-sdk/package.json` into the package as `node_modules/oap-sdk`, so the folder has to be there. `release.py` strips that folder out of the published package and refuses a package that still has it. The stub is throw-away and git-ignored; never commit a real SDK.
+- Why the stub is enough: the Store's documentation says that a repository ships no BMW SDK, and that a package whose code calls `require('oap-sdk')` without shipping the module has it generated on the head unit from a stock BMW app there (mgu-store: `docs/PUBLISHING.md`, "Rules for every layout"; `deploy/README.md`, "Packages built elsewhere"). So a real extracted SDK is not needed to build the publishable package here. That is an inference from the documentation and the code; the first install on the car is its proof.
+- `build.sh` runs the service's tests. With Ubuntu 22.04's ffmpeg 4.4.2 two fetcher tests fail in `test_ytfetch.py` (`test_audio_flatten` and `test_fetch_matches_old_pipeline`): ffprobe reports the first AAC packet's duration as `N/A`. With a current static ffmpeg (BtbN n8.1; put its `bin` first in `PATH`) they pass.
+- `release.py` refuses a `BUILT` in `ytd.js` later than today (UTC), so bump it on the day of the release. It takes `jap-node22` from `../mgu-apps/dist` or downloads the pinned mgu-apps artifact, strips the SDK out of the app package (the staged `dist/jap_ridetube_ja@<version>.tgz` and `.mgu` are removed once their stripped copy is in `dist/release/`), and needs `native/mgu-render-id7-touch/dist/`, since the catalog lists Full-width touch as an optional tool. Everything in `dist/release/` is uploaded.
+- `publish.py` needs a `gh` login that can write to the repository. It creates or reuses the `catalog` release, uploads the assets, reads their API URLs with `gh api`, rewrites `dist/release/catalog.json` (`release.py --catalog-only --asset-urls`) and uploads `catalog.json` last. A private repository's assets are downloaded by the car with its token from their API URLs, not from the public download links (mgu-store: `docs/PUBLISHING.md`, the `artifact` row), so `--asset-urls` takes a JSON object mapping each asset name to `https://api.github.com/repos/yu-orz/ridetube-ja/releases/assets/<id>`. `--dry-run` prints that plan and stops. Keep tokens, and a `catalog.json` that names the assets, out of the repository and the docs.
+
+### Syncing with upstream
+
+`git fetch upstream && git merge upstream/main`. Conflicts are likely in `apps/jap_ridetube_ja/app.json`, `kit/tools/build.py`, `kit/tools/localize.py`, `kit/runtime/i18n.js`, `kit/runtime/fonts.js` and `kit/runtime/mgu.js`, the paths in `kit/tools/test_runtime.js`, `kit/tools/test_ridetube.js`, `native/jap-ridetube-d/test/test_ytd.js` and `tools/check_node8.sh`, in `native/jap-ridetube-d/ytd.js`, `tools/release.py`, `CHANGELOG.md` and the READMEs. New English strings from upstream need rows in `kit/runtime/locales/ja.json` and a rebake: `python3 kit/tools/bake_japanese.py` (Pillow), then `python3 kit/tools/bake_japanese.py --check`. `node kit/tools/test_runtime.js` fails on a missing row and on a glyph the atlas lacks.
+
 ## Layout
 
 | Path | |
@@ -24,8 +55,9 @@ node tools/test_sequences.js --seed 1     # command sequences against the servic
 tools/check_node8.sh     # the car runs ytd.js and the app on Node 8: node --check in the node:8 image (Docker)
 ```
 
-A release needs an `oap-sdk` folder extracted from a BMW app you own (`node kit/tools/extract_sdk.js
-<javascript/app.js of a BMW app>`; never commit it), then:
+A release needs an `oap-sdk` folder: upstream's is extracted from a BMW app you own (`node kit/tools/extract_sdk.js
+<javascript/app.js of a BMW app>`; never commit it); in this fork a throw-away stub is enough for the published
+package (["This fork"](#this-fork)). Then:
 
 ```sh
 python3 kit/tools/build.py jap_ridetube_ja && node kit/tools/test_ridetube.js

@@ -43,8 +43,9 @@ keeps out of that strip. Health check's width row says which one you have.
 
 ## Settings
 
-- **Language**: Auto (follows the car's language when RideTube has it, else English), English, Français,
-  Nederlands, Deutsch, Español, Italiano, Português, Русский, 中文 or 한국어. YouTube's language and country follow the car's iDrive language setting (on Auto; the
+- **Language**: 日本語 (the default in this fork: a fresh install starts with it), Auto (follows the car's language
+  when RideTube has it, else the package's own language, Japanese in this fork's build), English, Français,
+  Nederlands, Deutsch, Español, Italiano, Português, Polski, Русский, 中文 or 한국어. YouTube's language and country follow the car's iDrive language setting (on Auto; the
   country always), so feeds and search match what the car is set to.
 - **Video while driving**: off by default. Leave it off unless the car is coded for video in motion and only
   passengers can see the screen. Switched on, it first shows a disclaimer and counts only once you press I agree;

@@ -1,5 +1,17 @@
 # Changelog
 
+## Japanese fork: app 0.7.4 (`jap_ridetube_ja`) and service 0.5.16
+
+The Japanese fork `yu-orz/ridetube-ja` of [JustAnotherPU/ridetube](https://github.com/JustAnotherPU/ridetube), based on upstream's `main` at f84f2f4. Every feature and every safe default of upstream's app 0.7.4 and service 0.5.15 is unchanged: video while driving is off, and the picture shows only while the car is parked.
+
+- App id `jap_ridetube_ja` instead of `jap_ridetube` (`apps/jap_ridetube_ja/`). The title (RideTube), the version (0.7.4) and `loggingId` are unchanged.
+- Japanese is the default: `DEFAULT_LANGUAGE = 'ja'` in `kit/tools/localize.py`, so `build.py` builds Japanese HMI resources and the package version has no suffix (`--language en` gives `0.7.4-en.1`). A fresh install starts with 日本語 in the app's Language setting. Auto, English, French, Dutch, German, Spanish, Italian, Portuguese, Polish, Russian, Simplified Chinese and Korean stay selectable.
+- Strings: `kit/runtime/locales/ja.json` (323 rows, keyed by the English text) and `ja` in `native/jap-ridetube-d/remote-strings.json` (32 strings, the phone remote page). Runtime support in `kit/runtime/i18n.js` (one plural form; min, max, AVG and ACC), `kit/runtime/fonts.js` (`cjkFamily`), `kit/runtime/mgu.js` and `kit/tools/build.py`.
+- Fonts: the head unit has no system font, so Japanese is drawn from glyph atlases baked from RideTube Japanese Regular, a subset of Noto Sans CJK JP Regular 2.004 under its own family name (SIL OFL 1.1, `kit/runtime/fonts/OFL-NotoSansJP.txt`): `japanese` (32 px, 1,533 glyphs, 1,483 rows: every character of `ja.json`, ASCII, kana, Japanese punctuation and 837 frequent kanji) and `japanese-titles` (16 px, 7,112 glyphs, 1,985 rows: all of JIS X 0208). Together 3,468 of the 3,472 rows that upstream's two Chinese atlases take in mgu-render's shared GPU texture. `kit/tools/bake_japanese.py` bakes them and `--check` verifies them; the kanji list is `kit/localization/fonts/japanese-common-kanji.txt`. The Chinese and Korean atlases still ship.
+- Service `jap-ridetube-d` 0.5.16: the same id, paths, socket and unit. The daemon looks up MainApp's registry for `jap_ridetube_ja.json` first, then upstream's `jap_ridetube.json`; the first trusted entry with a valid uid owns `/run/jap-ridetube-d/ctl.sock`. `state/app-uid.json` now stores `{uid, appId}` (an older cache counts as the upstream app). The trust checks, the uid ranges and the socket modes are unchanged.
+- Release tooling for the private repository: `tools/release.py` (repo `yu-orz/ridetube-ja`, app `jap_ridetube_ja`; `--asset-urls` takes the JSON mapping of asset name to GitHub API asset URL that a private repository needs, and `--catalog-only` rewrites `catalog.json`) and `tools/publish.py` (the release flow; `--dry-run` prints the plan). The `jap-node22` pin and the optional `mgu-render-id7-touch` entry are unchanged.
+- Docs: a Japanese [README.md](README.md); upstream's English README kept as [README.en.md](README.en.md) with a note at its top; 日本語 in the Language setting of [docs/GUIDE.md](docs/GUIDE.md); a "This fork" section in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 ## App 0.7.4 and service 0.5.15
 
 A Subtitles button in the player.
