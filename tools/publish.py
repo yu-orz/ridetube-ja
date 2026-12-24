@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publish the prepared dist/release/ to the private GitHub catalog release."""
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 import release
@@ -69,8 +69,13 @@ def main():
     release_id = catalog_release_id()
     if release_id is None:
         gh('release', 'create', TAG, '--repo', REPO, '--title', TAG, '--notes', 'MGU Store catalog')
-        release_id = catalog_release_id()
-        if release_id is None:
+        print('Waiting for the catalog release to appear in the GitHub API...', flush=True)
+        for _ in range(10):
+            time.sleep(3)
+            release_id = catalog_release_id()
+            if release_id is not None:
+                break
+        else:
             sys.exit('publish.py: created catalog release not found')
 
     gh('release', 'upload', TAG, '--repo', REPO, '--clobber', *(str(OUT / n) for n in names))
