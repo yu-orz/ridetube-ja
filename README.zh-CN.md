@@ -29,7 +29,7 @@ RideTube 是 BMW iDrive 7（MGU）上的非官方 YouTube 客户端。登录后�
 在项目根目录准备从自己车机提取的 `oap-sdk/`，再执行。Windows 下可以使用 `python`。
 
 ```sh
-python3 kit/tools/build.py --language zh-CN jap_ridetube
+python3 kit/tools/build.py --language zh-CN jap_ridetube_ja
 ```
 
 简中包与上游同一应用 ID，使用上游的 RideTube 播放服务。主界面右上角和设置页保留汉化署名。中文字形使用 Noto Sans SC，标题备用图集覆盖 GB2312 汉字，生僻字和特殊符号的显示取决于字形覆盖。许可随字体资源保留。BMW SDK 和含有该 SDK 的构建包请留在本地。

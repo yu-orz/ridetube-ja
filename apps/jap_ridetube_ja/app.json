@@ -1,5 +1,5 @@
 {
-  "id": "jap_ridetube",
+  "id": "jap_ridetube_ja",
   "title": "RideTube",
   "description": "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the jap-ridetube-d tool.",
   "version": "0.7.4",
@@ -191,11 +191,15 @@
       "key": "language",
       "label": "Language",
       "type": "choice",
-      "default": "auto",
+      "default": "ja",
       "options": [
         [
           "auto",
           "Auto"
+        ],
+        [
+          "ja",
+          "日本語"
         ],
         [
           "en",

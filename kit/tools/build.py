@@ -17,7 +17,7 @@ import gzip, json, os, re, shutil, sys, tarfile, tempfile, uuid
 from xml.sax.saxutils import escape
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pack_data  # noqa: E402
-from localize import unicode_resources, localize_spec, load_locale, languages, credit, credit_name, hmi_tables
+from localize import DEFAULT_LANGUAGE, unicode_resources, localize_spec, load_locale, languages, credit, credit_name, hmi_tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -390,9 +390,9 @@ def build_start_widget(spec, app_id, icon_src, out):
     return {'component': comp, 'layout': ui['containers']['500']['components'][str(WIDGET_COMPONENT_ID)]['cells']['Widget']['value']}
 
 
-def build(app_id, language='en'):
-    spec = json.load(open(os.path.join(APPS, app_id, 'app.json'), encoding='utf-8'))
-    spec = localize_spec(spec, language)
+def build(app_id, language=DEFAULT_LANGUAGE):
+    original = json.load(open(os.path.join(APPS, app_id, 'app.json'), encoding='utf-8'))
+    spec = localize_spec(original, language)
     spec.setdefault('id', app_id)
     ver = spec['version']
     stage = os.path.join(DIST, app_id)
@@ -479,8 +479,10 @@ def build(app_id, language='en'):
         if app_id == 'dtc_scanner':
             shutil.copy(os.path.join(KIT, 'localization', 'fonts', 'diagnostic-zh-CN.json'),
                         os.path.join(src, 'javascript', 'kit', 'fonts', 'cjk.json'))
-    if app_id == 'jap_ridetube':   # its Language setting offers Chinese and Korean in every build: the UI atlases and the title font
-        for source, target in (('ridetube-zh-CN.json', 'cjk.json'), ('cjk-titles.json', 'cjk-titles.json'), ('korean.json', 'korean.json')):
+    if app_id == 'jap_ridetube_ja':   # these catalogs can be selected in every build
+        for source, target in (('ridetube-zh-CN.json', 'cjk.json'), ('cjk-titles.json', 'cjk-titles.json'),
+                               ('korean.json', 'korean.json'), ('japanese.json', 'japanese.json'),
+                               ('japanese-titles.json', 'japanese-titles.json')):
             with open(os.path.join(KIT, 'localization', 'fonts', source), encoding='utf-8') as f:
                 atlas = json.load(f)
             # sizes over 4096 rows never ship: mgu-render refuses them (kit/runtime/fonts.js skips them too)
@@ -496,6 +498,9 @@ def build(app_id, language='en'):
         with open(entry, 'wb') as file:
             file.write(comment.encode('utf-8') + body)
     rt_spec = {k: spec.get(k) for k in ('id', 'title', 'version', 'screens', 'popups', 'settings', 'config', 'startWidget')}
+    # The renderer translates settings from the English keys at draw time, not from the baked HMI labels.
+    if app_id == 'jap_ridetube_ja':
+        rt_spec['settings'] = original['settings']
     rt_spec['stateIds'] = state_ids
     json.dump(rt_spec, open(os.path.join(src, 'javascript', 'kit', 'app-spec.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
     locale = {'language': language, 'strings': load_locale(language)}
@@ -593,7 +598,7 @@ def gz_header_free(path):
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--language', choices=languages(), default='en')
+    parser.add_argument('--language', choices=languages(), default=DEFAULT_LANGUAGE)
     parser.add_argument('apps', nargs='*')
     args = parser.parse_args()
     ids = args.apps or sorted(d for d in os.listdir(APPS) if os.path.exists(os.path.join(APPS, d, 'app.json')))

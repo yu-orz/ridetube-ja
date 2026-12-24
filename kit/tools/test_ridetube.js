@@ -1,7 +1,7 @@
 'use strict';
 
-// RideTube (apps/jap_ridetube): the control-socket client and the playback state against a fake jap-ridetube-d daemon on a
-// temporary Unix socket; then, when dist/jap_ridetube is built, one results and one player frame through the stubbed
+// RideTube (apps/jap_ridetube_ja): the control-socket client and the playback state against a fake jap-ridetube-d daemon on a
+// temporary Unix socket; then, when dist/jap_ridetube_ja is built, one results and one player frame through the stubbed
 // head unit into a renderer stream (pictures as message 10, the video as 13 + op 19), the feed tabs, the sign-in
 // page and signing out; where the kit runs the screen: the rail and the bar, Home's shelves (arrows, the controller
 // bringing any tile into view, thumbs asked for the drawn tiles only, the picture pool). No SDK or car needed:
@@ -12,7 +12,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { Ctl, Model, clock, followStoreProxy, driveLock } = require('../../apps/jap_ridetube/yt');
+const { Ctl, Model, clock, followStoreProxy, driveLock } = require('../../apps/jap_ridetube_ja/yt');
 
 const quiet = { info() {}, warn() {}, error(m, e) { throw e || new Error(m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -375,10 +375,10 @@ function scan(s) {
 
 // the app itself, drawn into a renderer stream (preview path of kit/tools/hu-stub.js)
 async function appFrames() {
-    const stage = path.join(__dirname, '..', '..', 'dist', 'jap_ridetube');
-    if (!fs.existsSync(path.join(stage, 'source', 'javascript', 'app.js'))) { console.log('skip app frames (python3 kit/tools/build.py jap_ridetube first)'); return; }
+    const stage = path.join(__dirname, '..', '..', 'dist', 'jap_ridetube_ja');
+    if (!fs.existsSync(path.join(stage, 'source', 'javascript', 'app.js'))) { console.log('skip app frames (python3 kit/tools/build.py jap_ridetube_ja first)'); return; }
     // What's new (news.js): after an update to a new series, never at a first install, once; every note in every catalog
-    { const news = require('../../apps/jap_ridetube/news');
+    { const news = require('../../apps/jap_ridetube_ja/news');
       assert.deepStrictEqual(news.due(undefined, false, '0.5.0'), { show: null, seen: '0.5' }, 'first install: nothing new');
       assert.deepStrictEqual(news.due(undefined, true, '0.5.0'), { show: '0.5', seen: '0.5' }, 'an update from before (saved settings): the notes');
       assert.deepStrictEqual(news.due('0.4', true, '0.5.2'), { show: '0.5', seen: '0.5' }, '0.4 -> 0.5: the notes');
@@ -387,7 +387,7 @@ async function appFrames() {
       assert.deepStrictEqual(news.due(undefined, false, '0.6.0'), { show: null, seen: '0.6' }, 'first install of 0.6: nothing new');
       assert.deepStrictEqual(news.due('0.6', true, '0.6.1'), { show: null, seen: '0.6' }, 'within 0.6: once only');
       assert.deepStrictEqual(news.due('0.7', true, '0.8.0'), { show: null, seen: '0.8' }, 'a series without notes: nothing');
-      const appV = require('../../apps/jap_ridetube/app.json').version;
+      const appV = require('../../apps/jap_ridetube_ja/app.json').version;
       assert.ok(news.NOTES[news.series(appV)], 'this release (' + appV + ') has notes');
       const keys = [news.TITLE].concat(...Object.values(news.NOTES));
       fs.readdirSync(path.join(__dirname, '..', 'runtime', 'locales')).forEach((f) => {
@@ -439,7 +439,14 @@ async function appFrames() {
     hu.start();
     await until(() => d.cmds('auth_status').length, 3000, 'app connects and asks for the account');
     await until(() => d.cmds('hello').length, 3000, 'hello on connect');
-    assert.deepStrictEqual(d.cmds('hello')[0], { cmd: 'hello', app: require('../../apps/jap_ridetube/app.json').version, lang: 'en', region: 'GB' }, 'hello: the app version, the car\'s en_GB as YouTube language and country');
+    const appV = require('../../apps/jap_ridetube_ja/app.json').version;
+    assert.strictEqual(hu.ctx.settings.get('video_driving'), false, 'fresh install: sound only when moving');
+    assert.deepStrictEqual(d.cmds('hello')[0], { cmd: 'hello', app: appV, lang: 'ja', region: 'GB' }, 'Japanese selected on first launch; keep the car country');
+    await hu.ui.open('VIEW');
+    await hu.loopFn();
+    assert.ok(strs.includes('ホーム'), 'Home draws in Japanese on first launch');
+    hu.ctx.settings.set('language', 'en');  // the remaining assertions exercise the English UI and then the switch to Auto/Russian
+    await lastIs(d, { cmd: 'hello', app: appV, lang: 'en', region: 'GB' }, 'English remains selectable');
     // a service that loops (0.5.8): Repeat shows; the app says its setting (off) at once
     d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });
     await until(() => d.cmds('loop').length, 2000, 'loop said on hello');
@@ -1373,7 +1380,7 @@ async function appFrames() {
     {
         const ASK = 'Send RideTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
         const sends = () => d.cmds('send_logs').length;
-        const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube', 'app.json'), 'utf8')).version;
+        const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube_ja', 'app.json'), 'utf8')).version;
         hu.handlers.BTN_LOGS();
         await drawn();
         assert.ok(texts.indexOf(ASK) >= 0 && texts.indexOf('Account details and the videos you watched are removed first.') >= 0, texts.join('|'));
@@ -1910,7 +1917,7 @@ async function wp9Hmi({ d, hu, disp }) {
 async function wp7Frames(x) {
     const { hu, d, disp, drawn, texts, file, hmiLang, speed } = x;
     const tgt = (k) => disp.pageTargets.find((t) => t.key === k);
-    const set = hu.ctx.settings, ver = require('../../apps/jap_ridetube/app.json').version;
+    const set = hu.ctx.settings, ver = require('../../apps/jap_ridetube_ja/app.json').version;
     speed(0);
     d.send({ ev: 'state', state: 'idle' });
     d.send({ ev: 'auth', state: 'signed_in' });
@@ -1918,7 +1925,7 @@ async function wp7Frames(x) {
     // a settings write puts Home back at the top in the stub (the WP9 HMI pass leaves it scrolled): settle that first
     set.set('zz_settle', 1); await sleep(300); await drawn();
     const before = texts.slice(), size0 = fs.statSync(file).size;
-    // English chosen: the same as Auto in the stub (no HMI language there): nothing changes, no second hello
+    // English already selected in appFrames: nothing changes, no second hello
     const nHello = d.cmds('hello').length;
     set.set('language', 'en'); await sleep(300); await drawn();
     assert.deepStrictEqual([texts, d.cmds('hello').length], [before, nHello], 'English chosen: the same page, no hello');
@@ -1997,7 +2004,8 @@ async function wp7Frames(x) {
     await until(() => d.cmds('hello').slice(-1)[0].lang === 'sv', 2000, 'Auto: hello sv');
     assert.deepStrictEqual(d.cmds('hello').slice(-1)[0], { cmd: 'hello', app: ver, lang: 'sv', region: 'SE' }, 'Auto on a Swedish car: YouTube in Swedish for Sweden');
     await sleep(300); await drawn();
-    assert.ok(texts.indexOf('Home') >= 0, 'no Swedish catalog: the app itself stays English: ' + texts.join('|'));
+    const baked = require(path.join(hu.kitDir, 'locale.json'));
+    assert.ok(texts.includes(baked.strings.Home || 'Home'), 'no Swedish catalog: the app falls back to the baked language: ' + texts.join('|'));
     hmiLang.now = 'en_GB'; hmiLang.fns[0]('en_GB');
     await until(() => d.cmds('hello').slice(-1)[0].lang === 'en', 2000, 'Auto: hello en again');
     set.set('language', 'en'); hmiLang.now = 'ru_RU'; hmiLang.fns[0]('ru_RU'); await sleep(100);
@@ -2026,7 +2034,7 @@ function zhGlyphs() {
 }
 Promise.resolve().then(zhGlyphs).then(clientAndModel).then(helloCaps).then(wp5Model).then(wp10Unit).then(appFrames).then(logsModel).then(channelSearch).then(extrasModel).then(subsModel).then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });
 
-// ======== WP10 Search page (apps/jap_ridetube/search.js): the rail's Search, Type a search (parked only), the
+// ======== WP10 Search page (apps/jap_ridetube_ja/search.js): the rail's Search, Type a search (parked only), the
 // recent searches (10, newest first, in the settings), Clear, Menu, then the results
 function wp10Unit() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-search-')), legacy = path.join(dir, 'recent.json');
@@ -2035,7 +2043,7 @@ function wp10Unit() {
     const model = { q: null, searching: false, searchError: null, results: [] };
     let moving = false, typed = 0, ran = [], flashed = [], changed = 0;
     const id = (s) => s, X = () => {};
-    const page = require('../../apps/jap_ridetube/search')({ settings, legacy, model, t: id, whole: id, message: (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v[n]),
+    const page = require('../../apps/jap_ridetube_ja/search')({ settings, legacy, model, t: id, whole: id, message: (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v[n]),
         moving: () => moving, type: () => typed++, run: (q) => ran.push(q), menu: () => ran.push('MENU'), flash: (s) => flashed.push(s), changed: () => changed++, glyphs: () => ({ KEYS: X, ALL: X, X }) });
     assert.deepStrictEqual([page.list(), store.recent], [['old one', 'old two'], ['old one', 'old two']], '0.4\'s recent.json taken over once (bad rows dropped), into the settings');
     const ids = () => page.sections((x) => x)[0].items.map((r) => r.id);
@@ -2070,7 +2078,7 @@ function wp10Unit() {
     assert.deepStrictEqual([second().title, second().items, second().grid], ['Results for “cats”', [{ id: 'a' }], true]);
     // a later start reads the settings, not the old file
     fs.writeFileSync(legacy, JSON.stringify(['stale']));
-    const again = require('../../apps/jap_ridetube/search')({ settings, legacy, model, t: id });
+    const again = require('../../apps/jap_ridetube_ja/search')({ settings, legacy, model, t: id });
     assert.deepStrictEqual(again.list(), store.recent, 'the settings win over recent.json');
     console.log('ok   WP10 search page model: recent.json taken over, 10 newest first, Clear, typing parked only, the results row');
 }

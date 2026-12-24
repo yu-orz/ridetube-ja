@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LOCALES = ROOT / 'kit/runtime/locales'
+DEFAULT_LANGUAGE = 'ja'
 
 
 def credit(language):
@@ -41,7 +42,7 @@ def text(value, words):
 
 def package_version(version, language):
     revisions = json.loads((Path(__file__).parent / 'locale-revisions.json').read_text(encoding='utf-8'))
-    return version if language == 'en' else version + '-' + language.lower().replace('-', '.') + '.' + str(revisions.get(language, 1))
+    return version if language == DEFAULT_LANGUAGE else version + '-' + language.lower().replace('-', '.') + '.' + str(revisions.get(language, 1))
 
 
 def localize_spec(spec, language):
@@ -99,7 +100,7 @@ def unicode_resources(ui, strings, language='en'):
 
 # the HMI's string tables a catalog fills in an English build (the SDK picks the table of the car's language)
 # (a two-letter catalog, locales/fr.json, fills every car language of that letter pair: fr_FR; pt: pt_PT and pt_BR)
-HMI_LANGUAGES = {'zh-CN': ['zh_CN']}
+HMI_LANGUAGES = {'zh-CN': ['zh_CN'], 'ja': ['ja_JP']}
 
 
 def hmi_tables(strings, language, langs):
