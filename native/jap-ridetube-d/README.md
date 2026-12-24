@@ -449,13 +449,14 @@ daemon then posts one report and the app shows the code the relay answers. Nothi
   mgu-render, and running it under another uid was not tested on a head unit. It reads only the video folder
   the daemon names (`--dir`) and takes commands only from the daemon's pipe. It opens no socket and fetches
   nothing.
-- `/run/jap-ridetube-d/ctl.sock` belongs to RideTube's app alone: the daemon reads the app's uid (`userId`) from
-  MainApp's registry (`/var/opt/public/oap/oap_12201/data/apps/jap_ridetube.json`) and makes the socket
-  `<uid>:root` 0600, checked again every 5 s (a reinstall can change the uid). The uid must be an integer, inside
-  MainApp's app uid ranges when those can be read, and never the fetch uid. The last good uid is kept in `state/app-uid.json`: if the
-  registry later cannot be read, the socket stays locked to that uid, across restarts too. If the entry is gone from
-  the registry (the app was uninstalled), the socket is root only (0600) until it comes back, because MainApp may give
-  the old uid to another app. When the owner changes,
+- `/run/jap-ridetube-d/ctl.sock` belongs to one RideTube app. Since 0.5.16 the daemon checks MainApp's registry
+  (`/var/opt/public/oap/oap_12201/data/apps/`) for `jap_ridetube_ja.json` (the fork) first, then `jap_ridetube.json`
+  (upstream). The first trusted entry with a valid `userId` owns the socket (`<uid>:root` 0600). The daemon checks again
+  every 5 s (a reinstall can change the uid). The uid must be an integer, inside MainApp's app uid ranges when those
+  can be read, and never the fetch or web uid. The last good uid and its app id are kept in `state/app-uid.json`: if
+  the registry later cannot be read, the socket stays locked to that uid, across restarts too. If the daemon can list
+  the registry and the cached app's entry is gone, with no valid entry for the other app, the socket is root only
+  (0600). MainApp may give the old uid to another app. When the owner changes,
   the connected client is dropped and the app reconnects under the new owner. Only when no uid was ever known (a
   fresh install whose registry cannot be read) is the socket 0660 root:`tm_oap_app`, logged: then every app on the
   head unit shares that group, so any installed app can drive the daemon (play, search, read the feeds and the

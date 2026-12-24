@@ -3504,6 +3504,7 @@ async function main() {
     const recordChown = (fail) => { chowns.length = 0; fs.chownSync = (p, u, g) => { chowns.push([p, u, g]); if (fail === true || fail === u) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }; };
     const wroot = path.join(tmp, 'wp3'), wcache = path.join(wroot, 'cache'), wlogs = [];
     const reg = path.join(wroot, 'oap', 'oap_12201', 'data', 'apps', 'jap_ridetube.json');
+    const regJa = path.join(path.dirname(reg), 'jap_ridetube_ja.json');
     mkdirp(path.dirname(reg)); mkdirp(wcache);
     const wsock = path.join(tmp, 'w3.sock');
     const modeOf = (p) => fs.statSync(p).mode & 0o777;
@@ -3616,11 +3617,12 @@ async function main() {
         return x;
     };
 
-    await t('WP3 socket: the last app uid is kept in state/app-uid.json (0600): a restart with no registry entry stays locked to it', async () => {
+    await t('WP3 socket: a restart with an unreadable entry keeps the last uid from state/app-uid.json (0600)', async () => {
         recordChown(false);
         try {
             const f = path.join(wroot, 'state', 'app-uid.json');
-            assert.deepStrictEqual([JSON.parse(fs.readFileSync(f, 'utf8')), modeOf(f)], [{ uid: 23458 }, 0o600]);
+            assert.deepStrictEqual([JSON.parse(fs.readFileSync(f, 'utf8')), modeOf(f)], [{ uid: 23458, appId: 'jap_ridetube' }, 0o600]);
+            fs.writeFileSync(f, JSON.stringify({ uid: 23458 }));        // a cache from before the second id was supported
             fs.writeFileSync(reg, '{');                                 // unreadable, not removed
             const x = await sockDaemon('restart', path.join(wroot, 'state'));
             assert.deepStrictEqual([x.sockUid, chowns.slice(-1)[0], modeOf(x.opts.sock)], [23458, [x.opts.sock, 23458, 0], 0o600]);
@@ -3636,6 +3638,7 @@ async function main() {
             try { fs.unlinkSync(reg); } catch (e) { /* none */ }
             const x = await sockDaemon('fresh');
             assert.deepStrictEqual([x.sockUid, modeOf(x.opts.sock), x.sockShared()], [null, 0o660, true]);
+            assert.deepStrictEqual(chowns, [[x.opts.sock, 0, x.opts.sockGid]]);
             fs.writeFileSync(reg, JSON.stringify({ userId: 23460 }));
             x.lockSocket();
             assert.deepStrictEqual([x.sockUid, modeOf(x.opts.sock), x.sockShared()], [23460, 0o600, false]);
@@ -3680,6 +3683,69 @@ async function main() {
         fs.writeFileSync(reg, JSON.stringify({ userId: 40000 }));
         assert.strictEqual(y.appUid(), 40000);
         y.account.close();
+    });
+
+    await t('WP3 socket: the fork owns the socket alone or alongside upstream; upstream works without a valid fork entry', async () => {
+        const keep = fs.readFileSync(reg);
+        recordChown(false);
+        try {
+            fs.writeFileSync(regJa, JSON.stringify({ userId: 23463 }));
+            fs.unlinkSync(reg);
+            const x = await sockDaemon('appids');
+            const owner = (uid) => {
+                x.lockSocket();
+                assert.deepStrictEqual([x.appUid(), x.sockUid, chowns.slice(-1)[0], modeOf(x.opts.sock)],
+                    [uid, uid, [x.opts.sock, uid, 0], 0o600]);
+                assert.strictEqual(x.appRemoved(), false);
+            };
+            owner(23463);                                               // fork only
+            fs.writeFileSync(reg, JSON.stringify({ userId: 23464 }));
+            owner(23463);                                               // both
+            fs.chmodSync(regJa, 0o666);
+            owner(23464);                                               // untrusted fork entry
+            fs.chmodSync(regJa, 0o644);
+            fs.writeFileSync(regJa, JSON.stringify({ userId: 19999 }));
+            owner(23464);                                               // invalid fork uid
+            fs.unlinkSync(regJa);
+            owner(23464);                                               // upstream only
+        } finally {
+            fs.chownSync = realChown;
+            fs.writeFileSync(reg, keep);
+            if (fs.existsSync(regJa)) fs.unlinkSync(regJa);
+        }
+    });
+
+    await t('WP3 socket: an unreadable folder is not removal; an invalid sibling cannot keep a removed owner', async () => {
+        const keep = fs.readFileSync(reg), apps = path.dirname(reg), readdir = fs.readdirSync;
+        recordChown(false);
+        try {
+            fs.writeFileSync(regJa, JSON.stringify({ userId: 23463 }));
+            fs.writeFileSync(reg, '{');
+            const x = await sockDaemon('appids-cache');
+            assert.strictEqual(x.sockUid, 23463);
+            fs.unlinkSync(regJa);
+            assert.strictEqual(x.appRemoved(), false, 'upstream still has a file');
+            const y = await sockDaemon('appids-restart', x.opts.stateDir);
+            assert.deepStrictEqual([y.sockUid, chowns.slice(-1)[0], modeOf(y.opts.sock)], [0, [y.opts.sock, 0, 0], 0o600]);
+
+            fs.unlinkSync(reg);
+            fs.readdirSync = (p, opts) => {
+                if (p === apps) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+                return readdir(p, opts);
+            };
+            assert.strictEqual(x.appRemoved(), false);
+            x.lockSocket();
+            assert.deepStrictEqual([x.sockUid, modeOf(x.opts.sock)], [23463, 0o600]);
+            fs.readdirSync = readdir;
+            assert.strictEqual(x.appRemoved(), true);
+            x.lockSocket();
+            assert.deepStrictEqual([x.sockUid, chowns.slice(-1)[0], modeOf(x.opts.sock)], [0, [x.opts.sock, 0, 0], 0o600]);
+        } finally {
+            fs.readdirSync = readdir;
+            fs.chownSync = realChown;
+            fs.writeFileSync(reg, keep);
+            if (fs.existsSync(regJa)) fs.unlinkSync(regJa);
+        }
     });
 
     await t('WP3 SponsorBlock cache in root\'s cache/.sb: a sb.json symlink in the video folder is never read or written', async () => {

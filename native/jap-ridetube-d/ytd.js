@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.15';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.16';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -1955,55 +1955,69 @@ Daemon.prototype.listen = function () {
         this.log('listening on ' + sock);
     });
 };
-// the uid MainApp's registry gives RideTube's app (apps/jap_ridetube.json userId), null if it cannot be read or is
-// not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
-// never the fetch uid
+// This kit ships from the fork: prefer its distinct app id, with the upstream id as a fallback.
+const RIDETUBE_APP_IDS = ['jap_ridetube_ja', 'jap_ridetube'];
 Daemon.prototype.appUid = function () {
-    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'jap_ridetube.json');
-    const e = this.regOk(f) ? readJson(f) : null;
-    const v = e && e.userId;
-    const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
-    return this.okAppUid(u) ? u : null;
+    const app = this.registeredApp();
+    return app ? app.uid : null;
+};
+// the first trusted entry with an eligible userId (an integer or an all-digit string)
+Daemon.prototype.registeredApp = function () {
+    const d = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps');
+    for (const id of RIDETUBE_APP_IDS) {
+        const f = path.join(d, id + '.json');
+        const e = this.regOk(f) ? readJson(f) : null;
+        const v = e && e.userId;
+        const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
+        if (this.okAppUid(u)) return { id: id, uid: u };
+    }
+    return null;
 };
 Daemon.prototype.okAppUid = function (u) {
     const cfg = this.appRanges();
     return isId(u) && u <= MAX_UID && u !== this.fetchUid && u !== this.webUid && (!cfg || inRanges(cfg, u));
 };
-// the last good app uid, kept in state/app-uid.json (root's): a failed registry read keeps it, a restart too
+// the last good app uid and its id, kept in state/app-uid.json (root's): a failed registry read keeps it, a restart too
 Daemon.prototype.knownAppUid = function () {
     const f = path.join(this.opts.stateDir, 'app-uid.json');
     if (this.lastAppUid === undefined) {
-        const k = Number((readJson(f) || {}).uid);
-        this.lastAppUid = this.okAppUid(k) ? k : null;
+        const k = readJson(f) || {}, u = Number(k.uid);
+        this.lastAppUid = this.okAppUid(u) ? u : null;
+        this.lastAppId = RIDETUBE_APP_IDS.indexOf(k.appId) >= 0 ? k.appId : 'jap_ridetube';   // older caches were upstream only
     }
-    const u = this.appUid();
-    if (u === null && this.lastAppUid !== null && this.appRemoved()) {
+    const app = this.registeredApp();
+    if (!app && this.lastAppUid !== null && this.appRemoved(this.lastAppId)) {
         // uninstalled (or mid-reinstall): its old uid may go to another app, so root only until an entry comes back
         if (!this.regGone) this.log('ctl.sock: RideTube is no longer in MainApp\'s registry: root only');
         this.regGone = true;
         return 0;
     }
     this.regGone = false;
-    if (u === null) {
+    if (!app) {
         if (this.lastAppUid !== null && !this.regBad) this.log('ctl.sock: no valid app uid in MainApp\'s registry: kept ' + this.lastAppUid);
         this.regBad = true;
         return this.lastAppUid;
     }
     this.regBad = false;
-    if (u !== this.lastAppUid) {
-        this.lastAppUid = u;
+    if (app.uid !== this.lastAppUid || app.id !== this.lastAppId) {
+        this.lastAppUid = app.uid;
+        this.lastAppId = app.id;
         try {
             if (!fs.existsSync(this.opts.stateDir)) { mkdirp(path.dirname(this.opts.stateDir)); fs.mkdirSync(this.opts.stateDir, 0o700); }
-            writeIfChanged(f, JSON.stringify({ uid: u }) + '\n', 0o600);
+            writeIfChanged(f, JSON.stringify({ uid: app.uid, appId: app.id }) + '\n', 0o600);
         } catch (e) { this.log('app uid: ' + e.message); }
     }
-    return u;
+    return app.uid;
 };
-// true when MainApp's apps folder lists fine and has no jap_ridetube.json (a read error is not a removal)
-Daemon.prototype.appRemoved = function () {
+// A failed listing is not a removal. Check both ids by default, or just the source of a cached uid:
+// an unusable sibling entry does not make a removed app's uid safe to keep.
+Daemon.prototype.appRemoved = function (id) {
     const d = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps');
-    try { return this.regOk(d) && fs.readdirSync(d).indexOf('jap_ridetube.json') < 0; }
-    catch (e) { return false; }
+    try {
+        if (!this.regOk(d)) return false;
+        const names = fs.readdirSync(d);
+        return (id ? [id] : RIDETUBE_APP_IDS).every((appId) => names.indexOf(appId + '.json') < 0);
+    } catch (e) { return false; }
 };
 // every app can write /var/opt/public/oap (group mgu_persist), so one could rename oap_12201 and plant its own
 // registry: trust a path only when each part from oap_12201 down is no symlink, owned by MainApp (or root) and not
