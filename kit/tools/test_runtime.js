@@ -234,6 +234,30 @@ test('the one-time move to the new default theme: a theme picked on a fresh inst
     assert.strictEqual(new S(schema).get('theme'), 'amber');
 });
 
+test('wireSettings updates checkbox state without replacing the HMI label', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'runtime', 'mgu.js'), 'utf8').replace(/\r\n/g, '\n');
+    const body = src.match(/function wireSettings[\s\S]*?\n}\n/)[0];   // as hu-stub.js: the real function without the SDK
+    const wireSettings = new Function(body + '\nreturn wireSettings;')();
+    const comp = 'SET_VIDEO_DRIVING', texts = [], checks = [], handlers = {};
+    const ui = {
+        comp: (name) => name === comp,
+        onClick: (name, fn) => { handlers[name] = fn; },
+        text: (...args) => { texts.push(args); return Promise.resolve(); },
+        checked: (...args) => { checks.push(args); return Promise.resolve(); },
+    };
+    let enabled = false, changed;
+    const settings = {
+        schema: [{ key: 'video_driving', type: 'bool', label: 'Video while driving' }],
+        get: () => enabled, cycle: () => { enabled = !enabled; },
+        onChange: (fn) => { changed = fn; },
+    };
+    await wireSettings({ ui, settings, display: {} });
+    await handlers[comp]();
+    await changed();
+    assert.deepStrictEqual(checks, [[comp, false], [comp, true], [comp, true]]);
+    assert.deepStrictEqual(texts, [], 'the static label is never sent by wireSettings');
+});
+
 test('a menu of ours over the drawn page (the HMI stack still lists the page): no picture until the page is in front again', async () => {
     // the real Ui class (as the Settings test: the class without the SDK); the HMI's events as mgu.js gets them
     const src = fs.readFileSync(path.join(__dirname, '..', 'runtime', 'mgu.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -532,7 +556,9 @@ test('ko.json: every character is in the Korean atlas a build ships, which fonts
     // laid out as a build ships it (kit/fonts/korean.json next to cjk.json, build.py): Hangul text picks it, Chinese
     // and Latin keep theirs
     const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-ko-'));
-    fs.copyFileSync(path.join(__dirname, '..', 'runtime', 'fonts.js'), path.join(dir, 'fonts.js'));
+    for (const file of ['fonts.js', 'i18n.js', 'locale.json']) {
+        fs.copyFileSync(path.join(__dirname, '..', 'runtime', file), path.join(dir, file));
+    }
     fs.mkdirSync(path.join(dir, 'fonts'));
     const runtimeFonts = path.join(__dirname, '..', 'runtime', 'fonts');
     fs.readdirSync(runtimeFonts).filter((f) => f.endsWith('.json')).forEach((f) => fs.copyFileSync(path.join(runtimeFonts, f), path.join(dir, 'fonts', f)));
@@ -570,6 +596,8 @@ test('ja.json: covers every catalog and runtime string, keeps placeholders, and 
         assert.deepStrictEqual([0, 1, 42].map((n) => i18n.PLURAL_RULES.ja(n)), [0, 0, 0]);
         assert.deepStrictEqual([0, 1, 42].map((n) => i18n.plural(n, '{count} channel', '{count} channels')), Array(3).fill('チャンネル {count} 件'));
         assert.strictEqual(i18n.t(' min -3 max 42 AVG +7 ACC 12 min '), ' 最小 -3 最大 42 平均 +7 加速 12 min ');
+        for (const key of ['min', 'max', 'AVG', 'ACC']) delete i18n.dict[key];
+        assert.strictEqual(i18n.t('min -1 max 2 AVG +3 ACC 4 min'), '最小 -1 最大 2 平均 +3 加速 4 min');
     } finally { i18n.setLanguage('en'); }
 });
 
@@ -578,6 +606,76 @@ test('Japanese atlases: 32 px UI and common kanji, all JIS X 0208 characters at 
     execFileSync(process.env.PYTHON || 'python3', [path.join(__dirname, 'bake_japanese.py'), '--check']);
     const ui = require('../localization/fonts/japanese.json').sizes[0];
     for (const ch of new Set(Object.values(JA).join(''))) assert.ok(ui.glyphs[ch.codePointAt(0)], 'missing glyph: ' + ch);
+});
+
+test('RideTube CJK titles keep all upstream glyphs in en, zh-CN, ko and ja', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-cjk-'));
+    const runtime = path.join(__dirname, '..', 'runtime'), baked = path.join(__dirname, '..', 'localization', 'fonts');
+    try {
+        fs.mkdirSync(path.join(tmp, 'fonts'));
+        fs.mkdirSync(path.join(tmp, 'locales'));
+        for (const file of ['fonts.js', 'i18n.js', 'locale.json']) fs.copyFileSync(path.join(runtime, file), path.join(tmp, file));
+        const langs = ['en', 'zh-CN', 'ko', 'ja'];
+        for (const lang of langs.slice(1)) fs.copyFileSync(path.join(runtime, 'locales', lang + '.json'), path.join(tmp, 'locales', lang + '.json'));
+        fs.copyFileSync(path.join(runtime, 'fonts', 'label.json'), path.join(tmp, 'fonts', 'label.json'));
+        for (const name of ['cjk', 'cjk-titles', 'korean', 'japanese', 'japanese-titles']) {
+            const source = name === 'cjk' ? 'ridetube-zh-CN' : name;
+            fs.copyFileSync(path.join(baked, source + '.json'), path.join(tmp, 'fonts', name + '.json'));
+        }
+
+        const fonts = require(path.join(tmp, 'fonts.js')), i18n = require(path.join(tmp, 'i18n.js'));
+        const ui = fonts.get('cjk', 1), titles = fonts.get('cjk-titles', 1), latin = fonts.get('label', 1);
+        const pf = (text) => fonts.get('label', 1, text);
+        // Upstream kept cjk unless it lacked a character; then it took cjk-titles regardless of coverage.
+        // Latin-only inputs do not enter the CJK path in either version.
+        const covers = (atlas, text) => Array.from(text).every((ch) => fonts.glyph(atlas, ch));
+        const upstream = (text) => !/[\u3000-\u9fff\u{323af}]/u.test(text) ? latin : covers(ui, text) ? ui : titles;
+        const keep = (text, atlas) => {
+            const old = upstream(text);
+            for (const ch of text) {
+                if (fonts.glyph(old, ch)) assert.ok(fonts.glyph(atlas, ch), i18n.getLanguage() + ': ' + atlas.family + ' drops ' + ch + ' from ' + text);
+            }
+        };
+        for (const [text, needed, languages] of [
+            ['丁vlog © 2024', '丁', ['en', 'zh-CN', 'ko']],
+            ['【Vlog】说走就走的旅行', '说', ['zh-CN', 'en']],
+            ['【丁真】的视频', '丁真的视频', ['ja']],
+            ['Let’s eat 这家店', '这', ['ja']],
+        ]) {
+            for (const lang of languages) {
+                assert.ok(i18n.setLanguage(lang));
+                const atlas = pf(text);
+                assert.strictEqual(atlas.family, 'cjk-titles', lang + ': ' + text);
+                assert.ok(covers(atlas, needed), lang + ': ' + needed);
+                keep(text, atlas);
+            }
+        }
+        for (const lang of ['en', 'zh-CN', 'ja']) {
+            assert.ok(i18n.setLanguage(lang));
+            // The shipped UI atlas lacks 好, 世 and 界; 首页 exercises the order when both atlases cover it.
+            assert.strictEqual(pf('你好世界').family, 'cjk-titles', lang);
+            assert.strictEqual(pf('首页').family, lang === 'zh-CN' ? 'cjk' : 'cjk-titles', lang);
+            for (const [text, name] of [['京都の朝：嵐山を歩く', 'japanese'], ['鸚鵡と暮らす日々', 'japanese-titles']]) {
+                const atlas = pf(text);
+                assert.strictEqual(atlas.family, name, lang + ': ' + text);
+                assert.ok(covers(atlas, text), lang + ': ' + text);
+            }
+        }
+        assert.strictEqual(pf('東京駅').family, 'japanese');
+
+        const sample = Array.from('丁日真歩嵐圧伝訳说这视东あカAz©®«»‘’「」é\u00a0\u{323af}');
+        for (const lang of langs) {
+            assert.ok(i18n.setLanguage(lang));
+            const partial = '日歩\u{323af}', atlas = pf(partial);
+            assert.strictEqual(atlas.family, 'japanese', lang + ': a strict superset, even without full coverage');
+            assert.ok(covers(atlas, '日歩') && !covers(atlas, partial), lang);
+            keep(partial, atlas);
+            for (const a of sample) for (const b of sample) {
+                keep(a + b, pf(a + b));
+                for (const c of sample) keep(a + b + c, pf(a + b + c));
+            }
+        }
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('the phone remote serves all Japanese strings and sets html lang to ja', () => {
@@ -596,7 +694,7 @@ test('the built package: HMI string tables, shipped atlas limits, and the defaul
     if (!fs.existsSync(path.join(dir, 'ru_RU.json'))) { console.log('      (skipped: python3 kit/tools/build.py jap_ridetube_ja first)'); return; }
     const kit = path.join(dir, '..', '..', 'source', 'javascript', 'kit');
     const baked = require(path.join(kit, 'locale.json'));
-    assert.strictEqual(baked.language, process.env.RIDETUBE_BUILD_LANGUAGE || 'ja');
+    if (process.env.RIDETUBE_BUILD_LANGUAGE) assert.strictEqual(baked.language, process.env.RIDETUBE_BUILD_LANGUAGE);
     const files = fs.readdirSync(path.join(kit, 'fonts')).filter((file) => file.endsWith('.json'));
     for (const name of ['japanese', 'japanese-titles', 'cjk', 'cjk-titles', 'korean']) assert.ok(files.includes(name + '.json'));
     files.forEach((file) => require(path.join(kit, 'fonts', file)).sizes.forEach((size) => assert.ok(size.atlasH <= 4096, file)));
@@ -608,23 +706,44 @@ test('the built package: HMI string tables, shipped atlas limits, and the defaul
     const labels = [].concat(...spec.screens.map((sc) => (sc.items || []).map((it) => it[2]).concat((sc.buttons || []).map((b) => b[1]))),
         ...spec.settings.map((s) => [s.label].concat(s.key === 'language' ? [] : (s.options || []).map((o) => o[1])))).filter((x) => x && !BRAND.test(x) && !/^\d+ %$/.test(x));
     const cars = fs.readdirSync(dir).map((f) => f.replace(/\.json$/, ''));
-    const labelsInJapanese = (lang) => {
+    const labelsIn = (lang, catalog) => {
         const values = Object.values(table(lang));
-        labels.forEach((l) => assert.ok(values.includes(JA[l]), lang + ' has ' + JA[l] + ' (' + l + ')'));
+        labels.forEach((l) => {
+            const expected = catalog[l] || l;
+            assert.ok(values.includes(expected), lang + ' has ' + expected + ' (' + l + ')');
+        });
     };
+    const description = require(path.join(dir, '..', 'uiDescription', 'uiDescription.json'));
+    const bools = builtSpec.settings.filter((s) => s.type === 'bool');
+    const checkboxes = Object.values(description.containers).flatMap((c) => Object.values(c.components || {}))
+        .filter((c) => /^SET_/.test(c.name) && c.type === 'checkBox');
+    assert.ok(bools.length, 'at least one bool setting');
+    assert.deepStrictEqual(checkboxes.map((c) => c.name).sort(), bools.map((s) => 'SET_' + s.key.toUpperCase()).sort());
+    checkboxes.forEach((c) => {
+        const text = c.rows[0].Text;
+        assert.strictEqual(text.type, 'StringId', c.name);
+        assert.ok(en[text.value], c.name + ': bound to a string');
+    });
     if (baked.language !== 'en') {
-        assert.deepStrictEqual(baked.strings, JA);
-        assert.strictEqual(builtSpec.version, spec.version, 'the default version has no suffix');
+        const catalog = require(path.join('..', 'runtime', 'locales', baked.language + '.json'));
+        assert.deepStrictEqual(baked.strings, catalog);
         assert.ok(baked.credits['zh-CN'], 'Chinese translation credit retained');
-        assert.ok(!baked.credit, 'no Japanese translator credit');
+        if (baked.language === 'ja') {
+            assert.strictEqual(builtSpec.version, spec.version, 'the default version has no suffix');
+            assert.ok(!baked.credit, 'no Japanese translator credit');
+        }
         const npmTables = path.join(kit, '..', '..', 'rhmiData', 'variantGroups', 'Common', 'texts');
         cars.forEach((l) => {
-            labelsInJapanese(l);
-            assert.deepStrictEqual(table(l), table('ja_JP'), l);
+            labelsIn(l, catalog);
+            assert.deepStrictEqual(table(l), en, l);
             assert.deepStrictEqual(table(l), require(path.join(npmTables, l + '.json')), l);
         });
+    }
+    {
         const fonts = require(path.join(kit, 'fonts.js'));
         const i18n = require(path.join(kit, 'i18n.js'));
+        assert.strictEqual(i18n.getLanguage(), baked.language);
+        assert.ok(i18n.setLanguage('ja'));
         const pf = (s) => fonts.get('label', 24, s);
         assert.strictEqual(pf('日本語 ABC').family, 'japanese');
         const commonTitle = fonts.get('label', 34, '京都の朝：嵐山を歩く');
@@ -641,16 +760,17 @@ test('the built package: HMI string tables, shipped atlas limits, and the defaul
             const font = pf(JA[k]);
             assert.ok(fonts.measure(font, JA[k]) * 18 / font.size <= 90, k + ': within the rail width');
         }
-        const warning = JA[builtSpec.settings.find((s) => s.key === 'video_driving').label];
+        const warning = JA[spec.settings.find((s) => s.key === 'video_driving').label];
         const f = pf(warning);
         assert.ok(fonts.measure(f, warning) * 28 / f.size <= 1324, 'the driving warning fits beside the toggle');
         assert.ok(i18n.setLanguage('zh-CN'));
         assert.strictEqual(pf('首页').family, 'cjk');
         assert.strictEqual(pf('ひらがな').family, 'japanese');
-        assert.ok(i18n.setLanguage('ja'));
-        return;
+        assert.ok(i18n.setLanguage(baked.language));
     }
-    labelsInJapanese('ja_JP');
+    if (baked.language !== 'en') return;
+    assert.deepStrictEqual(baked.strings, {});
+    labelsIn('ja_JP', JA);
     const enValues = Object.keys(en).map((k) => en[k]), ruValues = Object.keys(ru).map((k) => ru[k]);
     labels.forEach((l) => {
         assert.ok(enValues.indexOf(l) >= 0, 'en_GB has ' + l);

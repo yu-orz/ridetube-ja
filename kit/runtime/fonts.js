@@ -9,6 +9,7 @@ const zlib = require('zlib');
 
 const DIR = path.join(__dirname, 'fonts');
 const families = Object.create(null);
+let i18n;
 
 function family(name) {
     if (families[name] !== undefined) return families[name];
@@ -28,24 +29,39 @@ function family(name) {
     return fam;
 }
 
-// Kana identifies Japanese regardless of UI language. Han-only text is ambiguous: prefer Japanese in the
-// Japanese UI, but prefer a Chinese atlas if it covers more of the string. One atlas per string keeps metrics
-// consistent between the renderer and the software path.
+// Kana and the Japanese UI prefer a Japanese atlas with full coverage. Otherwise prefer full Chinese coverage,
+// trying the smaller Chinese title atlas first outside the Chinese UI. If neither Chinese atlas covers the text,
+// keep upstream's cjk-titles fallback unless a Japanese atlas adds glyphs without losing any. One atlas per string.
 function cjkFamily(text) {
-    const japanese = family('japanese') &&
-        (/[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/.test(text) || require('./i18n').getLanguage() === 'ja');
-    const ja = ['japanese', 'japanese-titles'], zh = ['cjk', 'cjk-titles'];
-    const candidates = japanese ? ja.concat(zh) : zh.concat(ja);
+    if (!i18n) i18n = require('./i18n');
+    const lang = i18n.getLanguage();
     const chars = Array.from(new Set(text));
-    let best = null, coverage = -1;
-    for (const name of candidates) {
+    const drawn = (name) => {
         const fam = family(name);
-        if (!fam) continue;
-        const count = chars.filter((ch) => glyph(fam[0], ch)).length;
-        if (count === chars.length) return name;
-        if (count > coverage) { best = name; coverage = count; }
+        return fam && new Set(chars.filter((ch) => glyph(fam[0], ch)));
+    };
+    const coverage = Object.create(null);
+    const getDrawn = (name) => coverage[name] === undefined ? (coverage[name] = drawn(name)) : coverage[name];
+    const full = (name) => {
+        const set = getDrawn(name);
+        return set && set.size === chars.length;
+    };
+    const ja = ['japanese', 'japanese-titles'];
+    const preferJapanese = lang === 'ja' || /[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/.test(text);
+    if (preferJapanese) {
+        const complete = ja.find(full);
+        if (complete) return complete;
     }
-    return best;
+
+    const zh = lang === 'zh-CN' ? ['cjk', 'cjk-titles'] : ['cjk-titles', 'cjk'];
+    const complete = zh.find(full) || ja.find(full);
+    if (complete) return complete;
+    const base = getDrawn('cjk-titles') ? 'cjk-titles' : getDrawn('cjk') ? 'cjk' : null;
+    const baseChars = base ? Array.from(getDrawn(base)) : [];
+    return ja.find((name) => {
+        const set = getDrawn(name);
+        return set && set.size > baseChars.length && baseChars.every((ch) => set.has(ch));
+    }) || base;
 }
 
 /** Smallest baked size >= requested (downscaling looks better), else largest. */

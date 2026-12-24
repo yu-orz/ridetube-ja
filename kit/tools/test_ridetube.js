@@ -1924,10 +1924,14 @@ async function wp7Frames(x) {
     hu.handlers.BTN_HOME(); await sleep(300); await drawn();      // (an unchanged page redraws after 250 ms)
     // a settings write puts Home back at the top in the stub (the WP9 HMI pass leaves it scrolled): settle that first
     set.set('zz_settle', 1); await sleep(300); await drawn();
+    hmiLang.now = 'en_GB';
+    set.set('language', 'auto'); await sleep(300); await drawn();
+    assert.strictEqual(set.get('language'), 'auto');
     const before = texts.slice(), size0 = fs.statSync(file).size;
-    // English already selected in appFrames: nothing changes, no second hello
+    // Auto already resolves to English: choosing English explicitly does not redraw a different page or send hello
     const nHello = d.cmds('hello').length;
     set.set('language', 'en'); await sleep(300); await drawn();
+    assert.strictEqual(set.get('language'), 'en');
     assert.deepStrictEqual([texts, d.cmds('hello').length], [before, nHello], 'English chosen: the same page, no hello');
     // Русский: hello again with ru / RU before the page's feed is asked again; the drawn page in Russian
     const n0 = d.got.length, hmi = {}, ot = hu.ui.text;
