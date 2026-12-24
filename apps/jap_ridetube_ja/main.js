@@ -123,7 +123,7 @@ mgu.run({
         let newsDue = newsAt.show, newsFrom = 'home';
         if (settings.get('seen_series') !== newsAt.seen) settings.set('seen_series', newsAt.seen);
         // the Language setting: a catalog the package has, else Auto: the car's HMI language when there is a catalog
-        // for it (ru_RU, zh_CN, fr_FR, nl_NL...), else the package's own (English; a zh-CN build's Chinese)
+        // for it (ja_JP, ru_RU, zh_CN, fr_FR...), else the package's baked language
         const pickLanguage = () => {
             const want = settings.get('language') || 'auto', have = languages();
             if (want !== 'auto') return have.indexOf(want) >= 0 ? want : BAKED;

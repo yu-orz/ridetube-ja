@@ -21,11 +21,31 @@ function family(name) {
         }));
         // mgu-render closes the connection on an atlas over 4096 rows (main.c M_ATLAS), the app then leaves full
         // screen: cjk-titles' 52 px (18403 rows) drops out and its 14 px draws the big titles
-        const fits = fam.filter((f) => !(f.atlasH > 4096));
-        if (fits.length) fam = fits;
+        fam = fam.filter((f) => f.atlasH <= 4096);
+        if (!fam.length) fam = null;
     } catch (e) { fam = null; }
     families[name] = fam;
     return fam;
+}
+
+// Kana identifies Japanese regardless of UI language. Han-only text is ambiguous: prefer Japanese in the
+// Japanese UI, but prefer a Chinese atlas if it covers more of the string. One atlas per string keeps metrics
+// consistent between the renderer and the software path.
+function cjkFamily(text) {
+    const japanese = family('japanese') &&
+        (/[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/.test(text) || require('./i18n').getLanguage() === 'ja');
+    const ja = ['japanese', 'japanese-titles'], zh = ['cjk', 'cjk-titles'];
+    const candidates = japanese ? ja.concat(zh) : zh.concat(ja);
+    const chars = Array.from(new Set(text));
+    let best = null, coverage = -1;
+    for (const name of candidates) {
+        const fam = family(name);
+        if (!fam) continue;
+        const count = chars.filter((ch) => glyph(fam[0], ch)).length;
+        if (count === chars.length) return name;
+        if (count > coverage) { best = name; coverage = count; }
+    }
+    return best;
 }
 
 /** Smallest baked size >= requested (downscaling looks better), else largest. */
@@ -33,13 +53,7 @@ function get(name, size, text) {
     // Shared supplemental atlases avoid duplicating glyphs in every numeric size.
     // Hangul (a Korean label or title): the Korean atlas (Korean words, the 2,350 KS X 1001 syllables, ASCII)
     if (text && /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/.test(text) && family('korean')) name = 'korean';
-    else if (text && /[\u3000-\u9fff\uff00-\uffef]/.test(text)) {
-        name = 'cjk';
-        const primary = family(name), titles = family('cjk-titles');
-        if (titles && (!primary || Array.from(text).some((ch) => !primary[0].glyphs[ch.codePointAt(0)]))) {
-            name = 'cjk-titles';
-        }
-    }
+    else if (text && /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef\u{20000}-\u{323af}]/u.test(text)) name = cjkFamily(text) || name;
     // Cyrillic (a title, a channel): the same weight's companion (bake_fonts.py --cyrillic), else the regular one,
     // else a Russian build's own atlas
     else if (text && /[\u0400-\u04ff]/.test(text)) name = family(name + '_cyr') ? name + '_cyr' : family('label_cyr') ? 'label_cyr' : 'cyrillic';

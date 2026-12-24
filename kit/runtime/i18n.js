@@ -29,6 +29,7 @@ const PLURAL_RULES = {
     },
     'zh-CN': () => 0,
     ko: () => 0,   // Korean: one form for every count, as Chinese
+    ja: () => 0,
     fr: (n) => (n === 0 || n === 1 ? 0 : 1),   // French: 0 and 1 take the singular (de, nl, es, it, pt: English's rule)
 };
 function plural(n, one, other, lang) {
@@ -87,6 +88,8 @@ function t(value) {
         // Short words need context: "min 70" is a minimum, "12 min" is minutes.
         out = language === 'zh-CN' ? s.replace(/\bmin(?=\s+-?\d)/g, '最小').replace(/\bmax(?=\s+-?\d)/g, '最大')
             .replace(/\bAVG(?=\s+[+-]?\d)/g, '平均').replace(/\bACC\b/g, '加速') :
+            language === 'ja' ? s.replace(/\bmin(?=\s+-?\d)/g, dict.min).replace(/\bmax(?=\s+-?\d)/g, dict.max)
+                .replace(/\bAVG(?=\s+[+-]?\d)/g, dict.AVG).replace(/\bACC\b/g, dict.ACC) :
             language === 'ru' ? s.replace(/\bmin(?=\s+-?\d)/g, 'мин.').replace(/\bmax(?=\s+-?\d)/g, 'макс.')
                 .replace(/\bAVG(?=\s+[+-]?\d)/g, 'СРЕД.').replace(/\bACC\b/g, 'РАЗГОН') : s;
         out = out.replace(pattern, (_, before, word) => before + (dict[word] || folded[word.toLowerCase()]));

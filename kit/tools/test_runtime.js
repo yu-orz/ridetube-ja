@@ -312,7 +312,7 @@ test('CJK titles never pick an atlas over 4096 rows (mgu-render closes the conne
     try {
         delete require.cache[require.resolve('../runtime/fonts')];
         const fonts = require('../runtime/fonts');
-        const rare = '\u9f98\u9f49';   // two characters the UI atlas (cjk.json) lacks: they take cjk-titles
+        const rare = '\u9cdc\u9c7c';   // two GB2312 characters in cjk-titles but not in the UI atlas
         [14, 22, 32, 52, 64].forEach((size) => {
             const f = fonts.get('label', size, '\u6807\u9898 ' + rare);
             assert.strictEqual(f.family, 'cjk-titles', size + ': the titles atlas');
@@ -349,7 +349,7 @@ test('Romanian ș ț Ș Ț draw as ş ţ Ş Ţ, an accented letter the atlas lac
 // the RideTube strings a catalog must have: wrapped call sites, the tables drawn through translate / whole, app.json's labels
 function rideTubeStrings() {
     const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
-    const src = read('apps/jap_ridetube/main.js') + '\n' + read('apps/jap_ridetube/health.js') + '\n' + read('apps/jap_ridetube/search.js') + '\n' + read('apps/jap_ridetube/remote.js');
+    const src = read('apps/jap_ridetube_ja/main.js') + '\n' + read('apps/jap_ridetube_ja/health.js') + '\n' + read('apps/jap_ridetube_ja/search.js') + '\n' + read('apps/jap_ridetube_ja/remote.js');
     const LIT = String.raw`('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")`;
     const un = (s) => s.slice(1, -1).replace(/\\(.)/g, '$1');
     const out = new Set();
@@ -374,7 +374,7 @@ function rideTubeStrings() {
     // yt.js: the skipped toast
     ['Skipped', 'self-promotion', 'like & subscribe reminder'].forEach(add);
     // app.json: title, screens, buttons, menu items, settings and their options (the HMI and the drawn sheet)
-    const spec = JSON.parse(read('apps/jap_ridetube/app.json'));
+    const spec = JSON.parse(read('apps/jap_ridetube_ja/app.json'));
     add(spec.title);
     for (const sc of spec.screens) { if (sc.title) add(sc.title); (sc.buttons || []).forEach((b) => add(b[1])); (sc.items || []).forEach((it) => it[2] && add(it[2])); }
     for (const s of spec.settings) { add(s.label); (s.options || []).forEach((o) => { if (s.key !== 'language') add(o[1]); }); }
@@ -382,7 +382,7 @@ function rideTubeStrings() {
     ['Settings', 'Done', 'Back', 'Version'].forEach(add);
     return [...out];
 }
-const RT_SOURCES = ['apps/jap_ridetube/main.js', 'apps/jap_ridetube/health.js', 'apps/jap_ridetube/search.js', 'apps/jap_ridetube/remote.js', 'apps/jap_ridetube/yt.js', 'apps/jap_ridetube/news.js', 'apps/jap_ridetube/app.json', 'kit/runtime/sheet.js']
+const RT_SOURCES = ['apps/jap_ridetube_ja/main.js', 'apps/jap_ridetube_ja/health.js', 'apps/jap_ridetube_ja/search.js', 'apps/jap_ridetube_ja/remote.js', 'apps/jap_ridetube_ja/yt.js', 'apps/jap_ridetube_ja/news.js', 'apps/jap_ridetube_ja/app.json', 'kit/runtime/sheet.js']
     .map((f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).join('\n').replace(/\\(['"])/g, '$1');
 const RU = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', 'ru.json'), 'utf8'));
 const BRAND = /^(RideTube|720p)$/;   // names, no row
@@ -438,10 +438,13 @@ test('ru.json: every character draws from the Cyrillic atlases (label, bold, lig
 
 // the Latin catalogs (fr, nl, de, es, it, pt): complete like ru.json, the same {placeholders}, two plural forms, every
 // letter in the atlases an English package draws with
-const LATIN = fs.readdirSync(path.join(__dirname, '..', 'runtime', 'locales')).map((f) => f.replace(/\.json$/, '')).filter((t) => /^[a-z]{2}$/.test(t) && t !== 'ru' && t !== 'ko');
+const LATIN = fs.readdirSync(path.join(__dirname, '..', 'runtime', 'locales')).map((f) => f.replace(/\.json$/, '')).filter((t) => /^[a-z]{2}$/.test(t) && !['ru', 'ko', 'ja'].includes(t));
 test('every catalog is offered in the Language setting', () => {
-    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube', 'app.json'), 'utf8'));
-    const offered = spec.settings.find((s) => s.key === 'language').options.map((o) => o[0]);
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube_ja', 'app.json'), 'utf8'));
+    const setting = spec.settings.find((s) => s.key === 'language');
+    assert.strictEqual(setting.default, 'ja');
+    const offered = setting.options.map((o) => o[0]);
+    assert.ok(offered.includes('auto'));
     require('../runtime/i18n').languages().forEach((t) => assert.ok(offered.indexOf(t) >= 0, t + ' has no Language option'));
 });
 LATIN.forEach((tag) => test(tag + '.json: complete, the same placeholders, ' + (tag === 'pl' ? 'three' : 'two') + ' plural forms, every letter drawn', () => {
@@ -546,14 +549,108 @@ test('ko.json: every character is in the Korean atlas a build ships, which fonts
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the built package (dist/jap_ridetube): the car\'s ru_RU table has the menu and settings in Russian, en_GB as before', () => {
-    const dir = path.join(__dirname, '..', '..', 'dist', 'jap_ridetube', 'rhmiData', 'strings');
-    if (!fs.existsSync(path.join(dir, 'ru_RU.json'))) { console.log('      (skipped: python3 kit/tools/build.py jap_ridetube first)'); return; }
+const JA = require('../runtime/locales/ja.json');
+test('ja.json: covers every catalog and runtime string, keeps placeholders, and uses one plural form', () => {
+    const i18n = require('../runtime/i18n');
+    const ph = (s) => (s.match(/\{\w+\}/g) || []).sort();
+    const keys = rideTubeStrings().filter((k) => !BRAND.test(k));
+    for (const file of fs.readdirSync(path.join(__dirname, '..', 'runtime', 'locales'))) {
+        keys.push(...Object.keys(require(path.join('..', 'runtime', 'locales', file))));
+    }
+    assert.deepStrictEqual([...new Set(keys)].filter((k) => !JA[k]), []);
+    for (const [key, value] of Object.entries(JA)) {
+        const forms = value.split('|'), parts = key.split('|');
+        assert.ok(value.trim());
+        assert.strictEqual(forms.length, parts.length, key);
+        forms.forEach((form, i) => assert.deepStrictEqual(ph(form), ph(parts[i]), key));
+        if (parts.length > 1) assert.strictEqual(forms[0], forms[1], key);
+    }
+    try {
+        assert.ok(i18n.setLanguage('ja'));
+        assert.deepStrictEqual([0, 1, 42].map((n) => i18n.PLURAL_RULES.ja(n)), [0, 0, 0]);
+        assert.deepStrictEqual([0, 1, 42].map((n) => i18n.plural(n, '{count} channel', '{count} channels')), Array(3).fill('チャンネル {count} 件'));
+        assert.strictEqual(i18n.t(' min -3 max 42 AVG +7 ACC 12 min '), ' 最小 -3 最大 42 平均 +7 加速 12 min ');
+    } finally { i18n.setLanguage('en'); }
+});
+
+test('Japanese atlases: 32 px UI and common kanji, all JIS X 0208 characters at 16 px, within 3472 rows', () => {
+    const { execFileSync } = require('child_process');
+    execFileSync(process.env.PYTHON || 'python3', [path.join(__dirname, 'bake_japanese.py'), '--check']);
+    const ui = require('../localization/fonts/japanese.json').sizes[0];
+    for (const ch of new Set(Object.values(JA).join(''))) assert.ok(ui.glyphs[ch.codePointAt(0)], 'missing glyph: ' + ch);
+});
+
+test('the phone remote serves all Japanese strings and sets html lang to ja', () => {
+    const native = path.join(__dirname, '..', '..', 'native', 'jap-ridetube-d');
+    const { buildPage } = require(path.join(native, 'remote.js'));
+    const strings = require(path.join(native, 'remote-strings.json'));
+    assert.strictEqual(Object.keys(strings.ja).length, 32);
+    assert.deepStrictEqual(Object.keys(strings.ja).sort(), Object.keys(strings.fr).sort());
+    const { page } = buildPage(fs.readFileSync(path.join(native, 'remote.html'), 'utf8'), strings, 'ja');
+    assert.ok(page.includes('<html lang="ja">'));
+    assert.ok(page.includes(strings.ja['Send to the car']));
+});
+
+test('the built package: HMI string tables, shipped atlas limits, and the default language', () => {
+    const dir = path.join(__dirname, '..', '..', 'dist', 'jap_ridetube_ja', 'rhmiData', 'strings');
+    if (!fs.existsSync(path.join(dir, 'ru_RU.json'))) { console.log('      (skipped: python3 kit/tools/build.py jap_ridetube_ja first)'); return; }
+    const kit = path.join(dir, '..', '..', 'source', 'javascript', 'kit');
+    const baked = require(path.join(kit, 'locale.json'));
+    assert.strictEqual(baked.language, process.env.RIDETUBE_BUILD_LANGUAGE || 'ja');
+    const files = fs.readdirSync(path.join(kit, 'fonts')).filter((file) => file.endsWith('.json'));
+    for (const name of ['japanese', 'japanese-titles', 'cjk', 'cjk-titles', 'korean']) assert.ok(files.includes(name + '.json'));
+    files.forEach((file) => require(path.join(kit, 'fonts', file)).sizes.forEach((size) => assert.ok(size.atlasH <= 4096, file)));
+    const builtSpec = require(path.join(kit, 'app-spec.json'));
+    assert.strictEqual(builtSpec.settings.find((s) => s.key === 'video_driving').default, false);
     const table = (l) => JSON.parse(fs.readFileSync(path.join(dir, l + '.json'), 'utf8'));
     const en = table('en_GB'), ru = table('ru_RU'), de = table('sv_SE');
-    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube', 'app.json'), 'utf8'));
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'jap_ridetube_ja', 'app.json'), 'utf8'));
     const labels = [].concat(...spec.screens.map((sc) => (sc.items || []).map((it) => it[2]).concat((sc.buttons || []).map((b) => b[1]))),
         ...spec.settings.map((s) => [s.label].concat(s.key === 'language' ? [] : (s.options || []).map((o) => o[1])))).filter((x) => x && !BRAND.test(x) && !/^\d+ %$/.test(x));
+    const cars = fs.readdirSync(dir).map((f) => f.replace(/\.json$/, ''));
+    const labelsInJapanese = (lang) => {
+        const values = Object.values(table(lang));
+        labels.forEach((l) => assert.ok(values.includes(JA[l]), lang + ' has ' + JA[l] + ' (' + l + ')'));
+    };
+    if (baked.language !== 'en') {
+        assert.deepStrictEqual(baked.strings, JA);
+        assert.strictEqual(builtSpec.version, spec.version, 'the default version has no suffix');
+        assert.ok(baked.credits['zh-CN'], 'Chinese translation credit retained');
+        assert.ok(!baked.credit, 'no Japanese translator credit');
+        const npmTables = path.join(kit, '..', '..', 'rhmiData', 'variantGroups', 'Common', 'texts');
+        cars.forEach((l) => {
+            labelsInJapanese(l);
+            assert.deepStrictEqual(table(l), table('ja_JP'), l);
+            assert.deepStrictEqual(table(l), require(path.join(npmTables, l + '.json')), l);
+        });
+        const fonts = require(path.join(kit, 'fonts.js'));
+        const i18n = require(path.join(kit, 'i18n.js'));
+        const pf = (s) => fonts.get('label', 24, s);
+        assert.strictEqual(pf('日本語 ABC').family, 'japanese');
+        const commonTitle = fonts.get('label', 34, '京都の朝：嵐山を歩く');
+        assert.deepStrictEqual([commonTitle.family, commonTitle.size], ['japanese', 32]);
+        const rareTitle = fonts.get('label', 34, '鸚鵡と暮らす日々：餌やりと鳴き声');
+        assert.deepStrictEqual([rareTitle.family, rareTitle.size], ['japanese-titles', 16]);
+        assert.ok(Array.from('鸚鵡と暮らす日々：餌やりと鳴き声').every((ch) => fonts.glyph(rareTitle, ch)));
+        assert.strictEqual(pf('ひらがなと鸚鵡').family, 'japanese-titles');
+        assert.strictEqual(pf('鸚鵡').family, 'japanese-titles', 'kanji-only Japanese title');
+        assert.ok(['cjk', 'cjk-titles'].includes(pf('这是一部视频').family), 'Chinese text keeps the atlas that covers it');
+        assert.strictEqual(pf('한국어').family, 'korean');
+        assert.strictEqual(pf('Home').family, 'label');
+        for (const k of ['Home', 'Subs', 'Later', 'Playlists', 'History', 'Lib']) {
+            const font = pf(JA[k]);
+            assert.ok(fonts.measure(font, JA[k]) * 18 / font.size <= 90, k + ': within the rail width');
+        }
+        const warning = JA[builtSpec.settings.find((s) => s.key === 'video_driving').label];
+        const f = pf(warning);
+        assert.ok(fonts.measure(f, warning) * 28 / f.size <= 1324, 'the driving warning fits beside the toggle');
+        assert.ok(i18n.setLanguage('zh-CN'));
+        assert.strictEqual(pf('首页').family, 'cjk');
+        assert.strictEqual(pf('ひらがな').family, 'japanese');
+        assert.ok(i18n.setLanguage('ja'));
+        return;
+    }
+    labelsInJapanese('ja_JP');
     const enValues = Object.keys(en).map((k) => en[k]), ruValues = Object.keys(ru).map((k) => ru[k]);
     labels.forEach((l) => {
         assert.ok(enValues.indexOf(l) >= 0, 'en_GB has ' + l);
@@ -563,7 +660,6 @@ test('the built package (dist/jap_ridetube): the car\'s ru_RU table has the menu
     assert.deepStrictEqual(Object.keys(ru), Object.keys(en), 'the same string ids');
     assert.deepStrictEqual(de, en, 'a car language without a catalog (sv_SE): the English table');
     // every Latin catalog fills its car languages' tables (fr_FR from fr.json...), nothing left in English but names
-    const cars = fs.readdirSync(dir).map((f) => f.replace(/\.json$/, ''));
     LATIN.forEach((tag) => {
         const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', tag + '.json'), 'utf8'));
         cars.filter((l) => l.startsWith(tag + '_')).forEach((l) => {
