@@ -18,7 +18,16 @@ def gh(*args):
     # Leave authentication to gh; never log its request, response or environment.
     result = subprocess.run(['gh', *args], env=env, capture_output=True, text=True)
     if result.returncode != 0:
-        sys.exit('publish.py: gh %s failed (exit %d)' % (' '.join(args[:2]), result.returncode))
+        reasons = (
+            (r'\b401\b|bad credentials|authentication required|\blogin\b', 'authentication needed'),
+            (r'rate limit', 'rate limit reached'),
+            (r'\b403\b|resource not accessible|forbidden', 'permission denied'),
+            (r'\b404\b|not found', 'not found'),
+            (r'dial tcp|connection refused|no such host|timeout|timed out', 'network error'),
+        )
+        reason = next((label for pattern, label in reasons if re.search(pattern, result.stderr.lower())),
+                      "see gh's message by running the command yourself")
+        sys.exit('publish.py: gh %s failed (exit %d): %s' % (' '.join(args[:2]), result.returncode, reason))
     return result.stdout
 
 
