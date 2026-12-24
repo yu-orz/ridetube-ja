@@ -3103,7 +3103,7 @@ async function main() {
     });
 
     await t('100 videos per list; the worst-case feed line (100 items + 8 shelves of 12) stays under the app\'s 1 MiB MAX_LINE', async () => {
-        const MAX_LINE = 1 << 20;   // apps/jap_ridetube/yt.js
+        const MAX_LINE = 1 << 20;   // apps/jap_ridetube_ja/yt.js
         // the longest text JSON can make: 100 control characters, each written as \u00XX (6 bytes)
         const big = new Array(101).join('\u0001'), part = { lineItemRenderer: { text: { simpleText: big } } };
         const id = (n) => 'W' + ('000000000' + n).slice(-10);
